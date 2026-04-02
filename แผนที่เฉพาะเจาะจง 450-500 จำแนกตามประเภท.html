@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>แผนที่โครงการเฉพาะเจาะจง 450k-500k ทุกประเภท</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap');
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:'Sarabun',sans-serif;background:#f5f0eb;display:flex;flex-direction:column;align-items:center;padding:20px}
+  #container{background:white;border-radius:14px;box-shadow:0 2px 20px rgba(0,0,0,.1);padding:22px;width:100%;max-width:980px}
+  h1{font-size:16px;font-weight:700;text-align:center;color:#1a1a1a;margin-bottom:3px}
+  h2{font-size:11px;font-weight:400;text-align:center;color:#666;margin-bottom:10px}
+  #filter-bar{display:flex;gap:8px;justify-content:center;margin-bottom:14px;flex-wrap:wrap}
+  .filt-btn{padding:7px 18px;font-size:12px;font-family:'Sarabun',sans-serif;font-weight:600;border-radius:20px;border:1.5px solid #ddd;background:white;cursor:pointer;transition:all .15s;color:#444}
+  .filt-btn:hover{border-color:#888}
+  .filt-btn.active{color:white;border-color:transparent}
+  .filt-btn[data-f="all"].active    {background:#444}
+  .filt-btn[data-f="construct"].active{background:#B22222}
+  .filt-btn[data-f="buy"].active    {background:#1565C0}
+  .filt-btn[data-f="service"].active{background:#2E7D32}
+  #layout{display:flex;gap:16px}
+  #map-wrap{flex:1.5;min-width:0}
+  svg{width:100%;height:auto;display:block}
+  .prov-path{stroke:#fff;stroke-width:.6;cursor:pointer;transition:opacity .15s}
+  .prov-path:hover{opacity:.75;stroke:#111;stroke-width:2}
+  #tooltip{position:fixed;background:rgba(10,10,10,.93);color:#fff;padding:10px 14px;border-radius:9px;font-size:13px;pointer-events:none;display:none;z-index:100;line-height:1.9}
+  #sidebar{width:210px;flex-shrink:0;display:flex;flex-direction:column;gap:10px}
+  .side-card{background:var(--color-background-primary,#fff);border:0.5px solid #e5e5e5;border-radius:10px;padding:10px 12px}
+  .side-title{font-size:12px;font-weight:600;color:#1a1a1a;margin-bottom:7px}
+  .stat-row{display:flex;justify-content:space-between;font-size:11px;padding:2px 0;border-bottom:.5px solid #f0f0f0}
+  .stat-lbl{color:#666}
+  .stat-val{font-weight:600;color:#1a1a1a}
+  .leg-row{display:flex;align-items:center;gap:7px;font-size:11px;color:#555;margin-bottom:3px}
+  .leg-sq{width:13px;height:13px;border-radius:3px;flex-shrink:0}
+  .rank-item{display:flex;justify-content:space-between;padding:3px 0;border-bottom:.5px solid #eee;font-size:10.5px;gap:4px}
+  .rank-name{color:#333;flex:1}
+  .rank-val{font-weight:600;min-width:55px;text-align:right}
+</style>
+</head>
+<body>
+<div id="container">
+  <h1>มูลค่าโครงการเฉพาะเจาะจง งบ 450,000–500,000 บาท รายจังหวัด</h1>
+  <h2>แสดงมูลค่าตามราคาสัญญาที่จ่ายจริง &nbsp;|&nbsp; วางเมาส์เพื่อดูรายละเอียด</h2>
+  <div id="filter-bar">
+    <button class="filt-btn active" data-f="all"      onclick="setFilter('all')">ทั้งหมด</button>
+    <button class="filt-btn"        data-f="construct" onclick="setFilter('construct')">🚜 ก่อสร้าง</button>
+    <button class="filt-btn"        data-f="buy"       onclick="setFilter('buy')">🛒 ซื้อ</button>
+    <button class="filt-btn"        data-f="service"   onclick="setFilter('service')">👷 จ้างเหมา/บริการ</button>
+  </div>
+  <div id="layout">
+    <div id="map-wrap"><svg id="map" viewBox="0 0 600 820"></svg></div>
+    <div id="sidebar">
+      <div class="side-card">
+        <div class="side-title" id="summary-title">ภาพรวม — ทั้งหมด</div>
+        <div class="stat-row"><span class="stat-lbl">จำนวนโครงการ</span><span class="stat-val" id="s-count">7,694</span></div>
+        <div class="stat-row"><span class="stat-lbl">ราคาสัญญารวม</span><span class="stat-val" id="s-val">3,748 ล้าน</span></div>
+        <div class="stat-row"><span class="stat-lbl">จังหวัดที่มีข้อมูล</span><span class="stat-val" id="s-prov">75 จังหวัด</span></div>
+      </div>
+      <div class="side-card">
+        <div class="side-title">สัญลักษณ์สี (มูลค่าสัญญา)</div>
+        <div id="legend-rows"></div>
+      </div>
+      <div class="side-card">
+        <div class="side-title">สัญลักษณ์บนแผนที่</div>
+        <div class="leg-row"><span style="font-size:13px">🚜🚜</span><span style="margin-left:6px;font-size:11px"><b>ก่อสร้างเข้มข้น</b> ≥ 70%</span></div>
+        <div class="leg-row" style="margin-top:4px"><span style="font-size:13px">🚜</span><span style="margin-left:6px;font-size:11px"><b>ก่อสร้างปานกลาง</b> 50–70%</span></div>
+        <div class="leg-row" style="margin-top:4px"><span style="font-size:13px">🛒</span><span style="margin-left:6px;font-size:11px"><b>ซื้อเด่น</b> ≥ 50%</span></div>
+        <div class="leg-row" style="margin-top:4px"><span style="font-size:13px">👷</span><span style="margin-left:6px;font-size:11px"><b>บริการ/จ้างเหมาเด่น</b> ≥ 35%</span></div>
+        <div style="margin-top:6px;font-size:10px;color:#aaa">* อิงจากราคาสัญญาจริง</div>
+      </div>
+      <div class="side-card">
+        <div class="side-title" id="rank-title">Top 15 จังหวัด</div>
+        <div id="rank-list"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="tooltip"></div>
+
+<script>
+const data = {"กระบี่":{"total_count":53,"total_M":26.15,"construct_count":10,"construct_M":4.85,"buy_count":42,"buy_M":20.84,"service_count":1,"service_M":0.45},"กาญจนบุรี":{"total_count":16,"total_M":7.52,"construct_count":3,"construct_M":1.44,"buy_count":11,"buy_M":5.09,"service_count":2,"service_M":0.99},"กาฬสินธุ์":{"total_count":385,"total_M":189.44,"construct_count":362,"construct_M":178.09,"buy_count":23,"buy_M":11.35,"service_count":0,"service_M":0.0},"กำแพงเพชร":{"total_count":35,"total_M":17.05,"construct_count":6,"construct_M":2.84,"buy_count":29,"buy_M":14.21,"service_count":0,"service_M":0.0},"ขอนแก่น":{"total_count":1423,"total_M":699.21,"construct_count":1393,"construct_M":684.7,"buy_count":24,"buy_M":11.74,"service_count":6,"service_M":2.77},"จันทบุรี":{"total_count":17,"total_M":8.29,"construct_count":0,"construct_M":0.0,"buy_count":3,"buy_M":1.49,"service_count":14,"service_M":6.8},"ฉะเชิงเทรา":{"total_count":21,"total_M":10.17,"construct_count":4,"construct_M":1.97,"buy_count":11,"buy_M":5.31,"service_count":6,"service_M":2.89},"ชลบุรี":{"total_count":63,"total_M":30.37,"construct_count":30,"construct_M":14.68,"buy_count":14,"buy_M":6.4,"service_count":19,"service_M":9.3},"ชัยนาท":{"total_count":16,"total_M":7.68,"construct_count":9,"construct_M":4.43,"buy_count":7,"buy_M":3.25,"service_count":0,"service_M":0.0},"ชัยภูมิ":{"total_count":178,"total_M":87.06,"construct_count":129,"construct_M":63.57,"buy_count":49,"buy_M":23.5,"service_count":0,"service_M":0.0},"ชุมพร":{"total_count":12,"total_M":5.94,"construct_count":7,"construct_M":3.47,"buy_count":1,"buy_M":0.49,"service_count":4,"service_M":1.97},"เชียงราย":{"total_count":186,"total_M":91.29,"construct_count":119,"construct_M":58.97,"buy_count":55,"buy_M":26.49,"service_count":12,"service_M":5.83},"เชียงใหม่":{"total_count":420,"total_M":201.4,"construct_count":91,"construct_M":43.9,"buy_count":261,"buy_M":124.7,"service_count":68,"service_M":32.8},"ตรัง":{"total_count":12,"total_M":5.72,"construct_count":3,"construct_M":1.45,"buy_count":5,"buy_M":2.34,"service_count":4,"service_M":1.92},"ตราด":{"total_count":10,"total_M":4.89,"construct_count":7,"construct_M":3.45,"buy_count":2,"buy_M":0.99,"service_count":1,"service_M":0.45},"ตาก":{"total_count":61,"total_M":29.09,"construct_count":49,"construct_M":23.15,"buy_count":7,"buy_M":3.46,"service_count":5,"service_M":2.48},"นครนายก":{"total_count":31,"total_M":15.11,"construct_count":1,"construct_M":0.5,"buy_count":21,"buy_M":10.34,"service_count":9,"service_M":4.27},"นครปฐม":{"total_count":18,"total_M":8.75,"construct_count":0,"construct_M":0.0,"buy_count":9,"buy_M":4.4,"service_count":9,"service_M":4.35},"นครพนม":{"total_count":135,"total_M":66.32,"construct_count":116,"construct_M":57.14,"buy_count":13,"buy_M":6.3,"service_count":6,"service_M":2.87},"นครราชสีมา":{"total_count":398,"total_M":192.02,"construct_count":58,"construct_M":28.58,"buy_count":242,"buy_M":116.46,"service_count":98,"service_M":46.98},"นครศรีธรรมราช":{"total_count":62,"total_M":28.78,"construct_count":19,"construct_M":9.13,"buy_count":38,"buy_M":17.61,"service_count":5,"service_M":2.03},"นครสวรรค์":{"total_count":77,"total_M":37.31,"construct_count":19,"construct_M":9.14,"buy_count":45,"buy_M":21.76,"service_count":13,"service_M":6.4},"นนทบุรี":{"total_count":42,"total_M":20.22,"construct_count":5,"construct_M":2.43,"buy_count":21,"buy_M":9.95,"service_count":16,"service_M":7.84},"น่าน":{"total_count":49,"total_M":23.11,"construct_count":20,"construct_M":9.36,"buy_count":21,"buy_M":10.07,"service_count":8,"service_M":3.68},"นราธิวาส":{"total_count":5,"total_M":2.43,"construct_count":1,"construct_M":0.5,"buy_count":3,"buy_M":1.44,"service_count":1,"service_M":0.48},"บึงกาฬ":{"total_count":180,"total_M":83.74,"construct_count":180,"construct_M":83.74,"buy_count":0,"buy_M":0.0,"service_count":0,"service_M":0.0},"บุรีรัมย์":{"total_count":67,"total_M":33.12,"construct_count":48,"construct_M":23.83,"buy_count":12,"buy_M":5.89,"service_count":7,"service_M":3.4},"ปทุมธานี":{"total_count":72,"total_M":33.13,"construct_count":8,"construct_M":3.91,"buy_count":25,"buy_M":10.51,"service_count":39,"service_M":18.71},"ประจวบคีรีขันธ์":{"total_count":15,"total_M":7.39,"construct_count":8,"construct_M":3.91,"buy_count":7,"buy_M":3.48,"service_count":0,"service_M":0.0},"ปราจีนบุรี":{"total_count":60,"total_M":29.66,"construct_count":50,"construct_M":24.8,"buy_count":10,"buy_M":4.85,"service_count":0,"service_M":0.0},"ปัตตานี":{"total_count":10,"total_M":4.62,"construct_count":3,"construct_M":1.35,"buy_count":5,"buy_M":2.32,"service_count":2,"service_M":0.95},"พระนครศรีอยุธยา":{"total_count":176,"total_M":86.59,"construct_count":101,"construct_M":49.54,"buy_count":54,"buy_M":26.73,"service_count":21,"service_M":10.31},"พะเยา":{"total_count":234,"total_M":116.06,"construct_count":164,"construct_M":81.43,"buy_count":70,"buy_M":34.63,"service_count":0,"service_M":0.0},"พังงา":{"total_count":26,"total_M":12.59,"construct_count":13,"construct_M":6.34,"buy_count":8,"buy_M":3.86,"service_count":5,"service_M":2.39},"พัทลุง":{"total_count":14,"total_M":6.71,"construct_count":4,"construct_M":1.92,"buy_count":9,"buy_M":4.29,"service_count":1,"service_M":0.5},"พิจิตร":{"total_count":31,"total_M":14.94,"construct_count":20,"construct_M":9.6,"buy_count":7,"buy_M":3.38,"service_count":4,"service_M":1.95},"พิษณุโลก":{"total_count":33,"total_M":16.07,"construct_count":8,"construct_M":3.89,"buy_count":14,"buy_M":6.79,"service_count":11,"service_M":5.39},"เพชรบุรี":{"total_count":5,"total_M":2.0,"construct_count":2,"construct_M":0.54,"buy_count":3,"buy_M":1.46,"service_count":0,"service_M":0.0},"เพชรบูรณ์":{"total_count":30,"total_M":14.76,"construct_count":16,"construct_M":7.98,"buy_count":10,"buy_M":4.8,"service_count":4,"service_M":1.98},"แพร่":{"total_count":38,"total_M":18.53,"construct_count":22,"construct_M":10.76,"buy_count":14,"buy_M":6.79,"service_count":2,"service_M":0.98},"ภูเก็ต":{"total_count":46,"total_M":20.83,"construct_count":13,"construct_M":6.24,"buy_count":20,"buy_M":8.37,"service_count":13,"service_M":6.22},"มหาสารคาม":{"total_count":258,"total_M":125.87,"construct_count":181,"construct_M":88.16,"buy_count":69,"buy_M":33.92,"service_count":8,"service_M":3.79},"มุกดาหาร":{"total_count":181,"total_M":89.55,"construct_count":35,"construct_M":17.62,"buy_count":128,"buy_M":62.93,"service_count":18,"service_M":9.0},"แม่ฮ่องสอน":{"total_count":9,"total_M":4.34,"construct_count":2,"construct_M":0.97,"buy_count":3,"buy_M":1.43,"service_count":4,"service_M":1.94},"ยโสธร":{"total_count":308,"total_M":151.97,"construct_count":292,"construct_M":144.24,"buy_count":5,"buy_M":2.42,"service_count":11,"service_M":5.31},"ยะลา":{"total_count":9,"total_M":4.24,"construct_count":3,"construct_M":1.45,"buy_count":4,"buy_M":1.92,"service_count":2,"service_M":0.87},"ระนอง":{"total_count":8,"total_M":3.81,"construct_count":4,"construct_M":1.84,"buy_count":3,"buy_M":1.47,"service_count":1,"service_M":0.5},"ระยอง":{"total_count":134,"total_M":64.05,"construct_count":12,"construct_M":5.87,"buy_count":59,"buy_M":28.18,"service_count":63,"service_M":30.0},"ราชบุรี":{"total_count":41,"total_M":19.29,"construct_count":17,"construct_M":7.73,"buy_count":19,"buy_M":9.18,"service_count":5,"service_M":2.38},"ร้อยเอ็ด":{"total_count":90,"total_M":44.44,"construct_count":71,"construct_M":35.23,"buy_count":9,"buy_M":4.36,"service_count":10,"service_M":4.85},"ลพบุรี":{"total_count":18,"total_M":8.4,"construct_count":5,"construct_M":2.27,"buy_count":10,"buy_M":4.7,"service_count":3,"service_M":1.42},"ลำปาง":{"total_count":70,"total_M":34.4,"construct_count":42,"construct_M":20.85,"buy_count":21,"buy_M":10.18,"service_count":7,"service_M":3.38},"ลำพูน":{"total_count":18,"total_M":8.61,"construct_count":6,"construct_M":2.9,"buy_count":8,"buy_M":3.73,"service_count":4,"service_M":1.99},"เลย":{"total_count":67,"total_M":33.25,"construct_count":56,"construct_M":27.84,"buy_count":9,"buy_M":4.44,"service_count":2,"service_M":0.97},"ศรีสะเกษ":{"total_count":316,"total_M":157.22,"construct_count":298,"construct_M":148.48,"buy_count":15,"buy_M":7.26,"service_count":3,"service_M":1.49},"สกลนคร":{"total_count":13,"total_M":6.37,"construct_count":5,"construct_M":2.42,"buy_count":5,"buy_M":2.45,"service_count":3,"service_M":1.5},"สงขลา":{"total_count":174,"total_M":84.65,"construct_count":121,"construct_M":59.1,"buy_count":46,"buy_M":22.21,"service_count":7,"service_M":3.34},"สตูล":{"total_count":12,"total_M":5.81,"construct_count":3,"construct_M":1.5,"buy_count":8,"buy_M":3.86,"service_count":1,"service_M":0.45},"สมุทรปราการ":{"total_count":58,"total_M":27.92,"construct_count":9,"construct_M":4.38,"buy_count":21,"buy_M":10.09,"service_count":28,"service_M":13.46},"สมุทรสาคร":{"total_count":19,"total_M":8.71,"construct_count":6,"construct_M":2.78,"buy_count":11,"buy_M":4.94,"service_count":2,"service_M":0.98},"สระบุรี":{"total_count":115,"total_M":55.57,"construct_count":34,"construct_M":16.38,"buy_count":57,"buy_M":27.62,"service_count":24,"service_M":11.57},"สระแก้ว":{"total_count":24,"total_M":11.67,"construct_count":10,"construct_M":4.87,"buy_count":9,"buy_M":4.35,"service_count":5,"service_M":2.45},"สิงห์บุรี":{"total_count":43,"total_M":20.74,"construct_count":31,"construct_M":15.16,"buy_count":6,"buy_M":2.59,"service_count":6,"service_M":2.99},"สุโขทัย":{"total_count":12,"total_M":5.62,"construct_count":3,"construct_M":1.31,"buy_count":9,"buy_M":4.31,"service_count":0,"service_M":0.0},"สุพรรณบุรี":{"total_count":39,"total_M":18.95,"construct_count":10,"construct_M":4.84,"buy_count":27,"buy_M":13.18,"service_count":2,"service_M":0.93},"สุราษฎร์ธานี":{"total_count":25,"total_M":10.56,"construct_count":10,"construct_M":3.56,"buy_count":6,"buy_M":2.85,"service_count":9,"service_M":4.14},"สุรินทร์":{"total_count":8,"total_M":3.89,"construct_count":4,"construct_M":1.96,"buy_count":1,"buy_M":0.49,"service_count":3,"service_M":1.44},"หนองคาย":{"total_count":16,"total_M":7.69,"construct_count":12,"construct_M":5.89,"buy_count":3,"buy_M":1.35,"service_count":1,"service_M":0.45},"หนองบัวลำภู":{"total_count":75,"total_M":36.59,"construct_count":44,"construct_M":21.6,"buy_count":28,"buy_M":13.57,"service_count":3,"service_M":1.42},"อ่างทอง":{"total_count":70,"total_M":32.98,"construct_count":60,"construct_M":28.1,"buy_count":10,"buy_M":4.88,"service_count":0,"service_M":0.0},"อำนาจเจริญ":{"total_count":170,"total_M":83.5,"construct_count":136,"construct_M":66.84,"buy_count":27,"buy_M":13.17,"service_count":7,"service_M":3.48},"อุดรธานี":{"total_count":137,"total_M":67.2,"construct_count":82,"construct_M":40.5,"buy_count":45,"buy_M":22.06,"service_count":10,"service_M":4.64},"อุตรดิตถ์":{"total_count":19,"total_M":9.18,"construct_count":13,"construct_M":6.26,"buy_count":4,"buy_M":1.95,"service_count":2,"service_M":0.98},"อุทัยธานี":{"total_count":55,"total_M":26.5,"construct_count":19,"construct_M":9.28,"buy_count":33,"buy_M":15.78,"service_count":3,"service_M":1.44},"อุบลราชธานี":{"total_count":321,"total_M":157.94,"construct_count":294,"construct_M":144.9,"buy_count":22,"buy_M":10.72,"service_count":5,"service_M":2.32}};
+
+const nameMap={"Khon Kaen":"ขอนแก่น","Kalasin":"กาฬสินธุ์","Maha Sarakham":"มหาสารคาม","Roi Et":"ร้อยเอ็ด","Nong Bua Lam Phu":"หนองบัวลำภู","Udon Thani":"อุดรธานี","Nong Khai":"หนองคาย","Chaiyaphum":"ชัยภูมิ","Loei":"เลย","Phetchabun":"เพชรบูรณ์","Nakhon Ratchasima":"นครราชสีมา","Yasothon":"ยโสธร","Bueng Kan":"บึงกาฬ","Sakon Nakhon":"สกลนคร","Mukdahan":"มุกดาหาร","Amnat Charoen":"อำนาจเจริญ","Ubon Ratchathani":"อุบลราชธานี","Nakhon Sawan":"นครสวรรค์","Sukhothai":"สุโขทัย","Phitsanulok":"พิษณุโลก","Uttaradit":"อุตรดิตถ์","Nan":"น่าน","Phrae":"แพร่","Lampang":"ลำปาง","Tak":"ตาก","Kamphaeng Phet":"กำแพงเพชร","Phichit":"พิจิตร","Uthai Thani":"อุทัยธานี","Suphan Buri":"สุพรรณบุรี","Si Sa Ket":"ศรีสะเกษ","Nakhon Phanom":"นครพนม","Buri Ram":"บุรีรัมย์","Surin":"สุรินทร์","Nakhon Si Thammarat":"นครศรีธรรมราช","Lamphun":"ลำพูน","Samut Songkhram":"สมุทรสงคราม","Pathum Thani":"ปทุมธานี","Trat":"ตราด","Nakhon Pathom":"นครปฐม","Phang Nga":"พังงา","Phangnga":"พังงา","Phang-Nga":"พังงา","Phang-nga":"พังงา","Phang nga":"พังงา","Phan Nga":"พังงา","Chai Nat":"ชัยนาท","Ratchaburi":"ราชบุรี","Phuket":"ภูเก็ต","Chachoengsao":"ฉะเชิงเทรา","Pattani":"ปัตตานี","Chiang Rai":"เชียงราย","Chiang Mai":"เชียงใหม่","Saraburi":"สระบุรี","Nonthaburi":"นนทบุรี","Surat Thani":"สุราษฎร์ธานี","Krabi":"กระบี่","Nakhon Nayok":"นครนายก","Phatthalung":"พัทลุง","Narathiwat":"นราธิวาส","Songkhla":"สงขลา","Phayao":"พะเยา","Samut Prakan":"สมุทรปราการ","Mae Hong Son":"แม่ฮ่องสอน","Ang Thong":"อ่างทอง","Prachuap Khiri Khan":"ประจวบคีรีขันธ์","Phetchaburi":"เพชรบุรี","Yala":"ยะลา","Satun":"สตูล","Prachin Buri":"ปราจีนบุรี","Rayong":"ระยอง","Chon Buri":"ชลบุรี","Kanchanaburi":"กาญจนบุรี","Lop Buri":"ลพบุรี","Sa Kaeo":"สระแก้ว","Samut Sakhon":"สมุทรสาคร","Chanthaburi":"จันทบุรี","Chumphon":"ชุมพร","Ranong":"ระนอง","Sing Buri":"สิงห์บุรี","Phra Nakhon Si Ayutthaya":"พระนครศรีอยุธยา","Trang":"ตรัง"};
+
+const groupData={
+  "ขอนแก่น":"🚜🚜","บึงกาฬ":"🚜🚜","ยโสธร":"🚜🚜","ศรีสะเกษ":"🚜🚜","กาฬสินธุ์":"🚜🚜","อุบลราชธานี":"🚜🚜","นครพนม":"🚜🚜","อ่างทอง":"🚜🚜","เลย":"🚜🚜","ปราจีนบุรี":"🚜🚜","อำนาจเจริญ":"🚜🚜","ตาก":"🚜🚜","ร้อยเอ็ด":"🚜🚜","หนองคาย":"🚜🚜","สิงห์บุรี":"🚜🚜","ชัยภูมิ":"🚜🚜","บุรีรัมย์":"🚜🚜","ตราด":"🚜🚜","พะเยา":"🚜🚜","มหาสารคาม":"🚜🚜",
+  "สงขลา":"🚜","อุตรดิตถ์":"🚜","เชียงราย":"🚜","พิจิตร":"🚜","ลำปาง":"🚜","อุดรธานี":"🚜","หนองบัวลำภู":"🚜","ชุมพร":"🚜","แพร่":"🚜","ชัยนาท":"🚜","พระนครศรีอยุธยา":"🚜","เพชรบูรณ์":"🚜","ประจวบคีรีขันธ์":"🚜","พังงา":"🚜","สุรินทร์":"🚜",
+  "กำแพงเพชร":"🛒","กระบี่":"🛒","สุโขทัย":"🛒","เพชรบุรี":"🛒","มุกดาหาร":"🛒","สุพรรณบุรี":"🛒","นครนายก":"🛒","กาญจนบุรี":"🛒","สตูล":"🛒","พัทลุง":"🛒","เชียงใหม่":"🛒","นครศรีธรรมราช":"🛒","นครราชสีมา":"🛒","นราธิวาส":"🛒","อุทัยธานี":"🛒","นครสวรรค์":"🛒","สมุทรสาคร":"🛒","ลพบุรี":"🛒","ฉะเชิงเทรา":"🛒","นครปฐม":"🛒","ปัตตานี":"🛒",
+  "จันทบุรี":"👷","ปทุมธานี":"👷","สมุทรปราการ":"👷","ระยอง":"👷","แม่ฮ่องสอน":"👷","นนทบุรี":"👷","สุราษฎร์ธานี":"👷"
+};
+
+const filterConfig = {
+  all:      {key:'total_M',    cntKey:'total_count',    label:'ทั้งหมด',          rankColor:'#B22222'},
+  construct:{key:'construct_M',cntKey:'construct_count',label:'ก่อสร้าง',         rankColor:'#B22222'},
+  buy:      {key:'buy_M',      cntKey:'buy_count',      label:'ซื้อ',             rankColor:'#1565C0'},
+  service:  {key:'service_M',  cntKey:'service_count',  label:'จ้างเหมา/บริการ', rankColor:'#2E7D32'},
+};
+
+// Color scales per filter
+const scales = {
+  all:      [300,150,80,30],
+  construct:[200,100,50,20],
+  buy:      [100,50,20,5],
+  service:  [50,20,10,3],
+};
+const colors=['#67000d','#a50f15','#ef3b2c','#fc8d59','#fdd49e'];
+
+function colorForVal(v,f){
+  if(!v||v<=0) return '#eeeeee';
+  const s=scales[f];
+  if(v>s[0]) return colors[0];
+  if(v>s[1]) return colors[1];
+  if(v>s[2]) return colors[2];
+  if(v>s[3]) return colors[3];
+  return colors[4];
+}
+function textColor(v){
+  if(!v||v<=0) return '#aaa';
+  return v>80?'#fff':'#1a1a1a';
+}
+
+let currentFilter='all';
+
+function getVal(n){
+  if(!data[n]) return 0;
+  return data[n][filterConfig[currentFilter].key]||0;
+}
+function getCnt(n){
+  if(!data[n]) return 0;
+  return data[n][filterConfig[currentFilter].cntKey]||0;
+}
+
+function updateLegend(){
+  const s=scales[currentFilter];
+  const f=filterConfig[currentFilter];
+  document.getElementById('legend-rows').innerHTML=`
+    <div class="leg-row"><span class="leg-sq" style="background:${colors[0]}"></span>&gt; ${s[0]} ล้าน</div>
+    <div class="leg-row"><span class="leg-sq" style="background:${colors[1]}"></span>${s[1]}–${s[0]} ล้าน</div>
+    <div class="leg-row"><span class="leg-sq" style="background:${colors[2]}"></span>${s[2]}–${s[1]} ล้าน</div>
+    <div class="leg-row"><span class="leg-sq" style="background:${colors[3]}"></span>${s[3]}–${s[2]} ล้าน</div>
+    <div class="leg-row"><span class="leg-sq" style="background:${colors[4]}"></span>1–${s[3]} ล้าน</div>
+    <div class="leg-row"><span class="leg-sq" style="background:#eee;border:1px solid #ddd"></span>ไม่มีโครงการ</div>`;
+}
+
+function updateSummary(){
+  const f=filterConfig[currentFilter];
+  const totalVal = Object.values(data).reduce((s,d)=>s+(d[f.key]||0),0);
+  const totalCnt = Object.values(data).reduce((s,d)=>s+(d[f.cntKey]||0),0);
+  const provCount = Object.values(data).filter(d=>(d[f.key]||0)>0).length;
+  document.getElementById('summary-title').textContent=`ภาพรวม — ${f.label}`;
+  document.getElementById('s-count').textContent=totalCnt.toLocaleString()+' โครงการ';
+  document.getElementById('s-val').textContent=totalVal.toFixed(1)+' ล้านบาท';
+  document.getElementById('s-prov').textContent=provCount+' จังหวัด';
+}
+
+function updateRanking(){
+  const f=filterConfig[currentFilter];
+  const sorted=Object.entries(data)
+    .map(([k,v])=>({name:k,val:v[f.key]||0}))
+    .filter(x=>x.val>0)
+    .sort((a,b)=>b.val-a.val).slice(0,15);
+  document.getElementById('rank-title').textContent=`Top 15 — ${f.label}`;
+  document.getElementById('rank-list').innerHTML=sorted.map((x,i)=>`
+    <div class="rank-item">
+      <span class="rank-name">${i+1}. ${x.name}</span>
+      <span class="rank-val" style="color:${f.rankColor}">${x.val.toFixed(1)} ล.</span>
+    </div>`).join('');
+}
+
+function updateMap(){
+  d3.selectAll('.prov-path').attr('fill',d=>{
+    const n=nameMap[d.properties.NAME_1||d.properties.name];
+    return colorForVal(n?getVal(n):0, currentFilter);
+  });
+  d3.selectAll('.plabel-name').style('fill',d=>{
+    const n=nameMap[d.properties.NAME_1||d.properties.name];
+    return textColor(n?getVal(n):0);
+  });
+  d3.selectAll('.plabel-val')
+    .text(d=>{
+      const n=nameMap[d.properties.NAME_1||d.properties.name];
+      const v=n?getVal(n):0;
+      return v>=1?v.toFixed(1)+'ล.':'';
+    })
+    .style('fill',d=>{
+      const n=nameMap[d.properties.NAME_1||d.properties.name];
+      return textColor(n?getVal(n):0);
+    });
+  d3.selectAll('.plabel-emoji').style('fill',d=>{
+    const n=nameMap[d.properties.NAME_1||d.properties.name];
+    return textColor(n?getVal(n):0);
+  });
+}
+
+function setFilter(f){
+  currentFilter=f;
+  document.querySelectorAll('.filt-btn').forEach(b=>{
+    b.classList.toggle('active', b.dataset.f===f);
+  });
+  updateMap();
+  updateSummary();
+  updateRanking();
+  updateLegend();
+}
+
+const tooltip=document.getElementById('tooltip');
+
+fetch('https://raw.githubusercontent.com/apisit/thailand.json/master/thailand.json')
+  .then(r=>r.json())
+  .then(geojson=>{
+    const svg=d3.select('#map');
+    const proj=d3.geoMercator().fitSize([600,820],geojson);
+    const path=d3.geoPath().projection(proj);
+
+    svg.selectAll('.prov-path').data(geojson.features).enter().append('path')
+      .attr('class','prov-path').attr('d',path)
+      .attr('fill',d=>{
+        const n=nameMap[d.properties.NAME_1||d.properties.name];
+        return colorForVal(n&&data[n]?data[n].total_M:0,'all');
+      })
+      .on('mousemove',function(event,d){
+        const n=nameMap[d.properties.NAME_1||d.properties.name];
+        const info=n&&data[n]?data[n]:null;
+        tooltip.style.display='block';
+        tooltip.style.left=(event.clientX+16)+'px';
+        tooltip.style.top=(event.clientY-12)+'px';
+        if(info){
+          const f=filterConfig[currentFilter];
+          const val=(info[f.key]||0).toFixed(2);
+          const cnt=(info[f.cntKey]||0).toLocaleString();
+          tooltip.innerHTML=`<strong>${n}</strong><br>
+            ${f.label}: <b>${cnt} โครงการ  ${val} ล้านบาท</b><br>
+            <span style="color:#aaa;font-size:11px">ก่อสร้าง ${info.construct_M.toFixed(1)}ล. | ซื้อ ${info.buy_M.toFixed(1)}ล. | บริการ ${info.service_M.toFixed(1)}ล.</span>`;
+        } else {
+          tooltip.innerHTML=`<strong>${n||'–'}</strong><br><span style="color:#aaa">ไม่มีโครงการในช่วงนี้</span>`;
+        }
+      })
+      .on('mouseleave',()=>tooltip.style.display='none');
+
+    svg.selectAll('.plabel-name').data(geojson.features).enter().append('text')
+      .attr('class','plabel-name')
+      .attr('x',d=>path.centroid(d)[0])
+      .attr('y',d=>{
+        const n=nameMap[d.properties.NAME_1||d.properties.name];
+        const v=n&&data[n]?data[n].total_M:0;
+        return path.centroid(d)[1]-(v>=5?4:0);
+      })
+      .attr('text-anchor','middle').attr('dominant-baseline','middle')
+      .attr('font-size',d=>{
+        const n=nameMap[d.properties.NAME_1||d.properties.name];
+        const v=n&&data[n]?data[n].total_M:0;
+        return v>150?'8px':v>50?'7px':v>10?'6px':'5.5px';
+      })
+      .attr('font-family','Sarabun,sans-serif').attr('font-weight','700')
+      .attr('pointer-events','none')
+      .text(d=>{
+        const n=nameMap[d.properties.NAME_1||d.properties.name];
+        return (n&&data[n]&&data[n].total_M>=2)?n:'';
+      })
+      .style('fill',d=>{
+        const n=nameMap[d.properties.NAME_1||d.properties.name];
+        return textColor(n?getVal(n):0);
+      });
+
+    svg.selectAll('.plabel-val').data(geojson.features).enter().append('text')
+      .attr('class','plabel-val')
+      .attr('x',d=>path.centroid(d)[0])
+      .attr('y',d=>{
+        const n=nameMap[d.properties.NAME_1||d.properties.name];
+        const v=n&&data[n]?data[n].total_M:0;
+        return path.centroid(d)[1]+(v>=5?5:0);
+      })
+      .attr('text-anchor','middle').attr('dominant-baseline','middle')
+      .attr('font-size',d=>{
+        const n=nameMap[d.properties.NAME_1||d.properties.name];
+        const v=n&&data[n]?data[n].total_M:0;
+        return v>150?'7px':v>50?'6px':'5.5px';
+      })
+      .attr('font-family','Sarabun,sans-serif').attr('font-weight','600')
+      .attr('pointer-events','none')
+      .text(d=>{
+        const n=nameMap[d.properties.NAME_1||d.properties.name];
+        const v=n?getVal(n):0;
+        return v>=1?v.toFixed(1)+'ล.':'';
+      })
+      .style('fill',d=>{
+        const n=nameMap[d.properties.NAME_1||d.properties.name];
+        return textColor(n?getVal(n):0);
+      });
+
+    svg.selectAll('.plabel-emoji').data(geojson.features).enter().append('text')
+      .attr('class','plabel-emoji')
+      .attr('x',d=>path.centroid(d)[0])
+      .attr('y',d=>{
+        const n=nameMap[d.properties.NAME_1||d.properties.name];
+        const v=n&&data[n]?data[n].total_M:0;
+        return path.centroid(d)[1]+(v>=5?13:8);
+      })
+      .attr('text-anchor','middle').attr('dominant-baseline','middle')
+      .attr('pointer-events','none')
+      .attr('font-size',d=>{
+        const n=nameMap[d.properties.NAME_1||d.properties.name];
+        const v=n&&data[n]?data[n].total_M:0;
+        return v>150?'10px':v>30?'8px':'7px';
+      })
+      .text(d=>{
+        const n=nameMap[d.properties.NAME_1||d.properties.name];
+        return (n&&data[n]&&data[n].total_M>=2)?groupData[n]||'':'';
+      });
+
+    // init
+    updateSummary();
+    updateRanking();
+    updateLegend();
+  })
+  .catch(()=>{
+    document.querySelector('#map').innerHTML='<text x="300" y="410" text-anchor="middle" font-size="14" fill="#888">กรุณาเปิดในเบราว์เซอร์ที่มีอินเทอร์เน็ต</text>';
+  });
+</script>
+</body>
+</html>

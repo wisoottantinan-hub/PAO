@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ร้อยละของราคาที่ต่ำกว่าราคากลาง รายจังหวัด</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600;700&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Sarabun', sans-serif; background: #f5f0eb; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+  #map-container { background: white; border-radius: 14px; box-shadow: 0 2px 20px rgba(0,0,0,0.12); padding: 24px; width: 100%; max-width: 860px; }
+  h1 { font-size: 18px; font-weight: 700; color: #2c1a00; text-align: center; margin-bottom: 4px; }
+  h2 { font-size: 13px; font-weight: 400; color: #666; text-align: center; margin-bottom: 18px; }
+  svg { width: 100%; height: auto; display: block; }
+  .province { stroke: #fff; stroke-width: 0.6; cursor: pointer; transition: opacity 0.15s, stroke-width 0.15s; }
+  .province:hover { opacity: 0.78; stroke: #333; stroke-width: 1.8; }
+  .province-label {
+    font-size: 5.5px;
+    text-anchor: middle;
+    dominant-baseline: middle;
+    pointer-events: none;
+    font-family: 'Sarabun', sans-serif;
+    font-weight: 700;
+  }
+  #tooltip {
+    position: fixed; background: rgba(20,20,20,0.93); color: #fff;
+    padding: 10px 15px; border-radius: 9px; font-size: 14px;
+    pointer-events: none; display: none; z-index: 100;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.3); line-height: 1.7;
+  }
+  .legend { display: flex; flex-direction: column; align-items: center; margin-top: 18px; }
+  .legend-title { font-size: 13px; color: #333; margin-bottom: 6px; font-weight: 600; }
+  .legend-bar { width: 420px; height: 18px; border-radius: 9px; border: 1px solid #ccc; }
+  .legend-labels { display: flex; justify-content: space-between; width: 420px; font-size: 12px; color: #444; margin-top: 5px; }
+</style>
+</head>
+<body>
+<div id="map-container">
+  <h1>ร้อยละของราคาที่ต่ำกว่าราคากลาง รายจังหวัด</h1>
+  <h2>สีเขียวเข้ม = ประหยัดมากที่สุด &nbsp;|&nbsp; สีแดง = เกินราคากลาง &nbsp;|&nbsp; วางเมาส์เพื่อดูรายละเอียด</h2>
+  <svg id="map" viewBox="0 0 600 820"></svg>
+  <div class="legend">
+    <div class="legend-title">ร้อยละของราคาที่ต่ำกว่าราคากลาง</div>
+    <canvas class="legend-bar" id="legend-canvas" width="420" height="18"></canvas>
+    <div class="legend-labels">
+      <span>🟢 -17.9% (ประหยัดสูงสุด — ลำพูน)</span>
+      <span>🔴 +7.4% (เกินราคากลาง — ระยอง)</span>
+    </div>
+  </div>
+</div>
+<div id="tooltip"></div>
+
+<script>
+const provinceData = {
+  "ลำพูน":           {"value": -17.8957, "rank": 1},
+  "สมุทรสงคราม":     {"value": -16.9263, "rank": 2},
+  "อำนาจเจริญ":      {"value": -13.7853, "rank": 3},
+  "นครพนม":          {"value": -13.7040, "rank": 4},
+  "พิจิตร":          {"value": -13.5502, "rank": 5},
+  "นครศรีธรรมราช":   {"value": -13.0467, "rank": 6},
+  "นครราชสีมา":      {"value": -12.1565, "rank": 7},
+  "สกลนคร":          {"value": -10.9715, "rank": 8},
+  "สิงห์บุรี":       {"value": -9.9895,  "rank": 9},
+  "สมุทรสาคร":       {"value": -9.9626,  "rank": 10},
+  "สุรินทร์":        {"value": -9.9453,  "rank": 11},
+  "กาญจนบุรี":       {"value": -9.3687,  "rank": 12},
+  "ชลบุรี":          {"value": -8.8853,  "rank": 13},
+  "มหาสารคาม":       {"value": -8.6822,  "rank": 14},
+  "สระแก้ว":         {"value": -8.6376,  "rank": 15},
+  "จันทบุรี":        {"value": -8.5944,  "rank": 16},
+  "ชุมพร":           {"value": -8.3396,  "rank": 17},
+  "กำแพงเพชร":       {"value": -8.3330,  "rank": 18},
+  "แพร่":            {"value": -7.8071,  "rank": 19},
+  "ลพบุรี":          {"value": -7.5747,  "rank": 20},
+  "ระนอง":           {"value": -7.2969,  "rank": 21},
+  "บึงกาฬ":          {"value": -6.9287,  "rank": 22},
+  "อยุธยา":          {"value": -6.6734,  "rank": 23},
+  "ชัยภูมิ":         {"value": -6.5134,  "rank": 24},
+  "ปทุมธานี":        {"value": -5.6511,  "rank": 25},
+  "ตราด":            {"value": -5.4064,  "rank": 26},
+  "นครปฐม":          {"value": -5.3442,  "rank": 27},
+  "อุบลราชธานี":     {"value": -5.0225,  "rank": 28},
+  "พังงา":           {"value": -4.9842,  "rank": 29},
+  "ชัยนาท":          {"value": -4.7316,  "rank": 30},
+  "ราชบุรี":         {"value": -4.6452,  "rank": 31},
+  "ศรีสะเกษ":        {"value": -4.5337,  "rank": 32},
+  "สุพรรณบุรี":      {"value": -4.2909,  "rank": 33},
+  "ภูเก็ต":          {"value": -4.1170,  "rank": 34},
+  "อุตรดิตถ์":       {"value": -3.9961,  "rank": 35},
+  "ขอนแก่น":         {"value": -3.8894,  "rank": 36},
+  "ลำปาง":           {"value": -3.8706,  "rank": 37},
+  "ฉะเชิงเทรา":      {"value": -3.5834,  "rank": 38},
+  "ปัตตานี":         {"value": -3.5157,  "rank": 39},
+  "เชียงราย":        {"value": -3.4571,  "rank": 40},
+  "เพชรบูรณ์":       {"value": -3.3541,  "rank": 41},
+  "ยโสธร":           {"value": -3.3098,  "rank": 42},
+  "เชียงใหม่":       {"value": -3.2522,  "rank": 43},
+  "สระบุรี":         {"value": -3.2125,  "rank": 44},
+  "นนทบุรี":         {"value": -3.1313,  "rank": 45},
+  "ร้อยเอ็ด":        {"value": -3.1111,  "rank": 46},
+  "สุราษฎร์ธานี":    {"value": -2.9639,  "rank": 47},
+  "เลย":             {"value": -2.9484,  "rank": 48},
+  "น่าน":            {"value": -2.8984,  "rank": 49},
+  "อุทัยธานี":       {"value": -2.8356,  "rank": 50},
+  "กระบี่":          {"value": -2.8293,  "rank": 51},
+  "หนองคาย":         {"value": -2.8180,  "rank": 52},
+  "พิษณุโลก":        {"value": -2.7259,  "rank": 53},
+  "ตรัง":            {"value": -2.5719,  "rank": 54},
+  "นครนายก":         {"value": -2.5358,  "rank": 55},
+  "พัทลุง":          {"value": -2.4059,  "rank": 56},
+  "นราธิวาส":        {"value": -2.0180,  "rank": 57},
+  "นครสวรรค์":       {"value": -1.9866,  "rank": 58},
+  "พะเยา":           {"value": -1.9743,  "rank": 59},
+  "สงขลา":           {"value": -1.9240,  "rank": 60},
+  "สมุทรปราการ":     {"value": -1.8871,  "rank": 61},
+  "กาฬสินธุ์":       {"value": -1.7318,  "rank": 62},
+  "แม่ฮ่องสอน":      {"value": -1.6659,  "rank": 63},
+  "ตาก":             {"value": -1.5770,  "rank": 64},
+  "อ่างทอง":         {"value": -1.5342,  "rank": 65},
+  "ประจวบคีรีขันธ์": {"value": -1.0967,  "rank": 66},
+  "เพชรบุรี":        {"value": -1.0278,  "rank": 67},
+  "อุดรธานี":        {"value": -0.9187,  "rank": 68},
+  "สุโขทัย":         {"value": -0.8817,  "rank": 69},
+  "ยะลา":            {"value": -0.8150,  "rank": 70},
+  "บุรีรัมย์":       {"value": -0.7292,  "rank": 71},
+  "หนองบัวลำภู":     {"value": -0.4039,  "rank": 72},
+  "สตูล":            {"value": -0.2539,  "rank": 73},
+  "ปราจีนบุรี":      {"value": -0.0823,  "rank": 74},
+  "มุกดาหาร":        {"value": -0.0200,  "rank": 75},
+  "ระยอง":           {"value":  7.3516,  "rank": 76}
+};
+
+// Color: deep green (most saving/most negative) → yellow → red (over budget/positive)
+const colorStops = [
+  [0,100,50],[30,130,60],[100,175,60],[180,210,60],
+  [230,210,50],[240,170,30],[230,120,20],[210,70,20],[178,34,34]
+];
+function interpColor(t) {
+  const n = colorStops.length - 1;
+  const s = t * n, i = Math.min(Math.floor(s), n-1), f = s - i;
+  const c0 = colorStops[i], c1 = colorStops[i+1];
+  return `rgb(${Math.round(c0[0]+f*(c1[0]-c0[0]))},${Math.round(c0[1]+f*(c1[1]-c0[1]))},${Math.round(c0[2]+f*(c1[2]-c0[2]))})`;
+}
+
+const vmin = -17.8957, vmax = 7.3516;
+// t=0 → most saving (green), t=1 → over budget (red)
+const colorScale = val => interpColor((val - vmin) / (vmax - vmin));
+
+// Draw legend gradient: green (left) → red (right)
+const canvas = document.getElementById('legend-canvas');
+const ctx = canvas.getContext('2d');
+const grad = ctx.createLinearGradient(0, 0, 420, 0);
+for (let i = 0; i <= 20; i++) {
+  grad.addColorStop(i/20, colorScale(vmin + (i/20) * (vmax - vmin)));
+}
+ctx.fillStyle = grad;
+ctx.fillRect(0, 0, 420, 18);
+
+const nameMap = {
+  "Lamphun":"ลำพูน","Samut Songkhram":"สมุทรสงคราม","Amnat Charoen":"อำนาจเจริญ",
+  "Nakhon Phanom":"นครพนม","Phichit":"พิจิตร","Nakhon Si Thammarat":"นครศรีธรรมราช",
+  "Nakhon Ratchasima":"นครราชสีมา","Sakon Nakhon":"สกลนคร","Sing Buri":"สิงห์บุรี",
+  "Samut Sakhon":"สมุทรสาคร","Surin":"สุรินทร์","Kanchanaburi":"กาญจนบุรี",
+  "Chon Buri":"ชลบุรี","Maha Sarakham":"มหาสารคาม","Sa Kaeo":"สระแก้ว",
+  "Chanthaburi":"จันทบุรี","Chumphon":"ชุมพร","Kamphaeng Phet":"กำแพงเพชร",
+  "Phrae":"แพร่","Lop Buri":"ลพบุรี","Ranong":"ระนอง","Bueng Kan":"บึงกาฬ",
+  "Phra Nakhon Si Ayutthaya":"อยุธยา","Chaiyaphum":"ชัยภูมิ","Pathum Thani":"ปทุมธานี",
+  "Trat":"ตราด","Nakhon Pathom":"นครปฐม","Ubon Ratchathani":"อุบลราชธานี",
+  "Phang Nga":"พังงา","Phangnga":"พังงา","Phang-Nga":"พังงา","Phan Nga":"พังงา",
+  "Chai Nat":"ชัยนาท","Ratchaburi":"ราชบุรี","Si Sa Ket":"ศรีสะเกษ",
+  "Suphan Buri":"สุพรรณบุรี","Phuket":"ภูเก็ต","Uttaradit":"อุตรดิตถ์",
+  "Khon Kaen":"ขอนแก่น","Lampang":"ลำปาง","Chachoengsao":"ฉะเชิงเทรา",
+  "Pattani":"ปัตตานี","Chiang Rai":"เชียงราย","Phetchabun":"เพชรบูรณ์",
+  "Yasothon":"ยโสธร","Chiang Mai":"เชียงใหม่","Saraburi":"สระบุรี",
+  "Nonthaburi":"นนทบุรี","Roi Et":"ร้อยเอ็ด","Surat Thani":"สุราษฎร์ธานี",
+  "Loei":"เลย","Nan":"น่าน","Uthai Thani":"อุทัยธานี","Krabi":"กระบี่",
+  "Nong Khai":"หนองคาย","Phitsanulok":"พิษณุโลก","Trang":"ตรัง",
+  "Nakhon Nayok":"นครนายก","Phatthalung":"พัทลุง","Narathiwat":"นราธิวาส",
+  "Nakhon Sawan":"นครสวรรค์","Songkhla":"สงขลา","Phayao":"พะเยา",
+  "Samut Prakan":"สมุทรปราการ","Kalasin":"กาฬสินธุ์","Mae Hong Son":"แม่ฮ่องสอน",
+  "Tak":"ตาก","Ang Thong":"อ่างทอง","Prachuap Khiri Khan":"ประจวบคีรีขันธ์",
+  "Phetchaburi":"เพชรบุรี","Udon Thani":"อุดรธานี","Sukhothai":"สุโขทัย",
+  "Yala":"ยะลา","Buri Ram":"บุรีรัมย์","Nong Bua Lam Phu":"หนองบัวลำภู",
+  "Satun":"สตูล","Prachin Buri":"ปราจีนบุรี","Mukdahan":"มุกดาหาร",
+  "Rayong":"ระยอง","Bangkok":"กรุงเทพมหานคร",
+  "Krung Thep Maha Nakhon":"กรุงเทพมหานคร","Bangkok Metropolis":"กรุงเทพมหานคร"
+};
+
+fetch('https://raw.githubusercontent.com/apisit/thailand.json/master/thailand.json')
+  .then(r => r.json())
+  .then(drawMap)
+  .catch(() => {
+    document.querySelector('#map').innerHTML =
+      '<text x="300" y="410" text-anchor="middle" font-size="15" fill="#888">กรุณาเปิดไฟล์ในเบราว์เซอร์ที่มีอินเทอร์เน็ต</text>';
+  });
+
+function drawMap(geojson) {
+  const svg = d3.select('#map');
+  const projection = d3.geoMercator().fitSize([600, 820], geojson);
+  const path = d3.geoPath().projection(projection);
+  const tooltip = document.getElementById('tooltip');
+
+  svg.selectAll('.province')
+    .data(geojson.features)
+    .enter().append('path')
+    .attr('class', 'province')
+    .attr('d', path)
+    .attr('fill', d => {
+      const thaiName = nameMap[d.properties.NAME_1 || d.properties.name];
+      return thaiName && provinceData[thaiName] ? colorScale(provinceData[thaiName].value) : '#ddd';
+    })
+    .on('mousemove', function(event, d) {
+      const thaiName = nameMap[d.properties.NAME_1 || d.properties.name];
+      const info = thaiName && provinceData[thaiName] ? provinceData[thaiName] : null;
+      tooltip.style.display = 'block';
+      tooltip.style.left = (event.clientX + 16) + 'px';
+      tooltip.style.top = (event.clientY - 12) + 'px';
+      tooltip.innerHTML = info
+        ? `<strong>${thaiName}</strong><br>อันดับ: ${info.rank} / 76<br>ส่วนต่างราคากลาง: ${info.value.toFixed(1)}%`
+        : `<strong>${thaiName || 'ไม่ทราบ'}</strong><br>ไม่มีข้อมูล`;
+    })
+    .on('mouseleave', () => { tooltip.style.display = 'none'; });
+
+  const textColor = d => {
+    const thaiName = nameMap[d.properties.NAME_1 || d.properties.name];
+    const info = thaiName && provinceData[thaiName] ? provinceData[thaiName] : null;
+    return (info && info.value < -7) ? '#ffffff' : '#1a1a1a';
+  };
+
+  // Province name (shifted up slightly)
+  svg.selectAll('.province-label')
+    .data(geojson.features)
+    .enter().append('text')
+    .attr('class', 'province-label')
+    .attr('x', d => path.centroid(d)[0])
+    .attr('y', d => path.centroid(d)[1] - 2.5)
+    .text(d => nameMap[d.properties.NAME_1 || d.properties.name] || '')
+    .style('fill', textColor);
+
+  // Percentage value (below name)
+  svg.selectAll('.province-value')
+    .data(geojson.features)
+    .enter().append('text')
+    .attr('x', d => path.centroid(d)[0])
+    .attr('y', d => path.centroid(d)[1] + 3.5)
+    .attr('text-anchor', 'middle')
+    .attr('dominant-baseline', 'middle')
+    .attr('font-size', '4.8px')
+    .attr('font-family', 'Sarabun, sans-serif')
+    .attr('font-weight', '600')
+    .attr('pointer-events', 'none')
+    .text(d => {
+      const thaiName = nameMap[d.properties.NAME_1 || d.properties.name];
+      const info = thaiName && provinceData[thaiName] ? provinceData[thaiName] : null;
+      return info ? info.value.toFixed(1) + '%' : '';
+    })
+    .style('fill', textColor);
+}
+</script>
+</body>
+</html>
